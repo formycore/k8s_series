@@ -23,7 +23,7 @@ spec:
           - containerPort: 5000
         env:
           - name: MYSQL_HOST
-            value: "10.109.156.204"
+            value: "10.109.156.204" # this value changes as per the mysql svc ip address
           - name: MYSQL_USER
             valueFrom:
               configMapKeyRef:

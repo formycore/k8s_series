@@ -31,6 +31,23 @@ def submit():
     cur.close()
     return jsonify({'message': new_message})
 
+# Liveness Probe to check in the deployment in K8s if we dont give this then it will not take any probes 
+@app.route('/live')
+def live():
+    return jsonify({"status": "UP"}), 200
+
+# Readiness Probe  to check in the deployment in K8s if we dont give this then it will not take any probes 
+@app.route('/ready')
+def ready():
+    try:
+        cur = mysql.connection.cursor()
+        cur.execute("SELECT 1")
+        cur.fetchone()
+        cur.close()
+        return jsonify({"status": "READY"}), 200
+    except Exception as e:
+        return jsonify({"status": "NOT READY", "error": str(e)}), 500
+
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=5000, debug=True)
 

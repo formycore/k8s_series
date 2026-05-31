@@ -1,0 +1,61 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  creationTimestamp: null
+  labels:
+    app: twotierappdepl
+  name: twotierappdepl
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: twotierappdepl
+  template:
+    metadata:
+      creationTimestamp: null
+      labels:
+        app: twotierappdepl
+    spec:
+      containers:
+      - image: formycore/flaskapp:v3005
+        name: flaskapp
+        ports:
+          - containerPort: 5000
+        env:
+          - name: MYSQL_HOST
+            value: "10.109.156.204"
+          - name: MYSQL_USER
+            valueFrom:
+              configMapKeyRef:
+                name: twotierconfig
+                key: MYSQL_USER
+          - name: MYSQL_DB
+            valueFrom:
+              configMapKeyRef:
+                name: twotierconfig
+                key: MYSQL_DB
+          - name: MYSQL_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: twotiersecret
+                key: MYSQL_PASSWORD
+---
+apiVersion: v1
+kind: Service
+metadata:
+  creationTimestamp: null
+  labels:
+    app: twotierappsvc
+  name: twotierappsvc
+spec:
+  ports:
+    - port: 80
+      protocol: TCP
+      targetPort: 5000
+  selector:
+    app: twotierappdepl
+  type: NodePort
+status:
+  loadBalancer: {}
+
+

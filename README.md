@@ -3,6 +3,10 @@
 
 This is a simple Flask app that interacts with a MySQL database. The app allows users to submit messages, which are then stored in the database and displayed on the frontend.
 
+## Branch Note
+
+This branch is prepared for the EC2 + MySQL demo setup and includes the Kubernetes and deployment notes used for this walkthrough.
+
 ## Prerequisites
 
 Before you begin, make sure you have the following installed:

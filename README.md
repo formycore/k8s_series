@@ -1,7 +1,6 @@
- 
 # Flask App with MySQL Docker Setup
 
-This is a simple Flask app that interacts with a MySQL database. The app allows users to submit messages, which are then stored in the database and displayed on the frontend.
+This repository contains a simple Flask application that stores and displays messages in a MySQL database. The README below combines the original Docker-based setup with the Kubernetes and EC2-based deployment steps from the Kubernetes guide.
 
 ## Branch Note
 
@@ -12,11 +11,13 @@ This branch is prepared for the EC2 + MySQL demo setup and includes the Kubernet
 Before you begin, make sure you have the following installed:
 
 - Docker
+- Docker Compose
 - Git (optional, for cloning the repository)
+- Kubernetes tools such as kubectl, if you plan to deploy on a Kubernetes cluster
 
-## Setup
+## Docker Compose Setup
 
-1. Clone this repository (if you haven't already):
+1. Clone this repository:
 
    ```bash
    git clone https://github.com/your-username/your-repo-name.git
@@ -36,99 +37,186 @@ Before you begin, make sure you have the following installed:
 
 4. Open the `.env` file and add your MySQL configuration:
 
-   ```
+   ```env
    MYSQL_HOST=mysql
    MYSQL_USER=your_username
    MYSQL_PASSWORD=your_password
    MYSQL_DB=your_database
    ```
 
-## Usage
+## Usage with Docker Compose
 
-1. Start the containers using Docker Compose:
+1. Start the containers:
 
    ```bash
    docker-compose up --build
    ```
 
-2. Access the Flask app in your web browser:
+2. Access the Flask app in your browser:
 
    - Frontend: http://localhost
    - Backend: http://localhost:5000
 
 3. Create the `messages` table in your MySQL database:
 
-   - Use a MySQL client or tool (e.g., phpMyAdmin) to execute the following SQL commands:
-   
-     ```sql
-     CREATE TABLE messages (
-         id INT AUTO_INCREMENT PRIMARY KEY,
-         message TEXT
-     );
-     ```
+   ```sql
+   CREATE TABLE messages (
+       id INT AUTO_INCREMENT PRIMARY KEY,
+       message TEXT
+   );
+   ```
 
 4. Interact with the app:
 
-   - Visit http://localhost to see the frontend. You can submit new messages using the form.
-   - Visit http://localhost:5000/insert_sql to insert a message directly into the `messages` table via an SQL query.
+   - Visit http://localhost to see the frontend and submit new messages.
+   - Visit http://localhost:5000/insert_sql to insert a message directly into the `messages` table via SQL.
 
 ## Cleaning Up
 
-To stop and remove the Docker containers, press `Ctrl+C` in the terminal where the containers are running, or use the following command:
+To stop and remove the containers, press `Ctrl+C` in the terminal where they are running, or run:
 
 ```bash
 docker-compose down
 ```
 
-## To run this two-tier application using  without docker-compose
+## Running Without Docker Compose
 
-- First create a docker image from Dockerfile
+If you want to run the app manually with Docker:
+
+1. Build the backend image:
+
+   ```bash
+   docker build -t flaskapp .
+   ```
+
+2. Create a Docker network:
+
+   ```bash
+   docker network create twotier
+   ```
+
+3. Run MySQL:
+
+   ```bash
+   docker run -d \
+       --name mysql \
+       -v mysql-data:/var/lib/mysql \
+       --network=twotier \
+       -e MYSQL_DATABASE=mydb \
+       -e MYSQL_ROOT_PASSWORD=admin \
+       -p 3306:3306 \
+       mysql:5.7
+   ```
+
+4. Run the Flask app:
+
+   ```bash
+   docker run -d \
+       --name flaskapp \
+       --network=twotier \
+       -e MYSQL_HOST=mysql \
+       -e MYSQL_USER=root \
+       -e MYSQL_PASSWORD=admin \
+       -e MYSQL_DB=mydb \
+       -p 5000:5000 \
+       flaskapp:latest
+   ```
+
+## Kubernetes Deployment with External MySQL on EC2
+
+The Kubernetes manifests for this application are stored in the `k8s` directory. This section combines the deployment notes from the Kubernetes guide.
+
+### Step 1: Install MySQL on EC2
+
 ```bash
-docker build -t flaskapp .
+sudo apt update
+sudo apt install mysql-server -y
+sudo systemctl enable mysql
+sudo systemctl start mysql
+sudo systemctl status mysql
+
+# Login
+sudo mysql
 ```
 
-- Now, make sure that you have created a network using following command
-```bash
-docker network create twotier
+### Step 2: Create the Database
+
+```sql
+CREATE DATABASE mydb;
+SHOW DATABASES;
 ```
 
-- Attach both the containers in the same network, so that they can communicate with each other
+### Step 3: Create an Application User
 
-i) MySQL container 
-```bash
-docker run -d \
-    --name mysql \
-    -v mysql-data:/var/lib/mysql \
-    --network=twotier \
-    -e MYSQL_DATABASE=mydb \
-    -e MYSQL_ROOT_PASSWORD=admin \
-    -p 3306:3306 \
-    mysql:5.7
-
+```sql
+CREATE USER 'flaskuser'@'%' IDENTIFIED BY 'admin';
+GRANT ALL PRIVILEGES ON mydb.* TO 'flaskuser'@'%';
+FLUSH PRIVILEGES;
+EXIT;
 ```
-ii) Backend container
-```bash
-docker run -d \
-    --name flaskapp \
-    --network=twotier \
-    -e MYSQL_HOST=mysql \
-    -e MYSQL_USER=root \
-    -e MYSQL_PASSWORD=admin \
-    -e MYSQL_DB=mydb \
-    -p 5000:5000 \
-    flaskapp:latest
 
+### Step 4: Allow Remote Connections
+
+Edit the MySQL configuration file:
+
+```bash
+sudo nano /etc/mysql/mysql.conf.d/mysqld.cnf
 ```
+
+Change:
+
+```ini
+bind-address = 127.0.0.1
+```
+
+to:
+
+```ini
+bind-address = 0.0.0.0
+```
+
+Restart MySQL:
+
+```bash
+sudo systemctl restart mysql
+sudo ss -tlnp | grep 3306
+```
+
+Expected output:
+
+```text
+0.0.0.0:3306
+```
+
+### Step 5: Create the Application Table
+
+```sql
+USE mydb;
+
+CREATE TABLE messages (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    message TEXT
+);
+
+SHOW TABLES;
+
+INSERT INTO messages(message)
+VALUES ('Hello from MySQL');
+
+SELECT * FROM messages;
+```
+
+### Kubernetes Deployment Notes
+
+- The Flask app is deployed as a Kubernetes Deployment.
+- A Kubernetes Service exposes the app internally.
+- An Endpoints resource points the MySQL service name to the external EC2 MySQL instance.
+- The manifests in the `k8s` folder can be applied with `kubectl apply -f k8s/`.
 
 ## Notes
 
-- Make sure to replace placeholders (e.g., `your_username`, `your_password`, `your_database`) with your actual MySQL configuration.
-
-- This is a basic setup for demonstration purposes. In a production environment, you should follow best practices for security and performance.
-
-- Be cautious when executing SQL queries directly. Validate and sanitize user inputs to prevent vulnerabilities like SQL injection.
-
-- If you encounter issues, check Docker logs and error messages for troubleshooting.
-
-```
+- Replace placeholders such as `your_username`, `your_password`, and `your_database` with your actual MySQL configuration.
+- This is a basic demonstration setup. In production, follow security best practices and avoid hardcoded passwords.
+- Be cautious when running SQL commands directly. Validate and sanitize user input to prevent SQL injection.
+- If you encounter issues, check Docker or Kubernetes logs for troubleshooting details.
 

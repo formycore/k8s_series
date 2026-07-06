@@ -1,222 +1,190 @@
-# Flask App with MySQL Docker Setup
+# Fully Commented Kubernetes Manifest
 
-This repository contains a simple Flask application that stores and displays messages in a MySQL database. The README below combines the original Docker-based setup with the Kubernetes and EC2-based deployment steps from the Kubernetes guide.
+### Check only k8s/twotierapp.yaml for the complete manifest. The following is a fully commented version of the same manifest.
 
-## Branch Note
+``` yaml
+# ==============================
+# Deployment
+# ==============================
 
-This branch is prepared for the EC2 + MySQL demo setup and includes the Kubernetes and deployment notes used for this walkthrough.
+apiVersion: apps/v1                  # Deployment API version
+kind: Deployment                     # Create a Deployment resource
 
-## Prerequisites
+metadata:
+  creationTimestamp: null            # Ignored by Kubernetes
+  labels:
+    app: twotierappdepl              # Deployment label
+  name: twotierappdepl               # Deployment name
 
-Before you begin, make sure you have the following installed:
+spec:
+  replicas: 1                        # Create one Flask Pod
 
-- Docker
-- Docker Compose
-- Git (optional, for cloning the repository)
-- Kubernetes tools such as kubectl, if you plan to deploy on a Kubernetes cluster
+  selector:
+    matchLabels:
+      app: twotierappdepl            # Deployment manages Pods having this label
 
-## Docker Compose Setup
+  template:
 
-1. Clone this repository:
+    metadata:
+      creationTimestamp: null
+      labels:
+        app: twotierappdepl          # Pod label
 
-   ```bash
-   git clone https://github.com/your-username/your-repo-name.git
-   ```
+    spec:
+      containers:
 
-2. Navigate to the project directory:
+      - image: formycore/flaskapp:v3005   # Flask Docker image
 
-   ```bash
-   cd your-repo-name
-   ```
+        name: flaskapp                    # Container name
 
-3. Create a `.env` file in the project directory to store your MySQL environment variables:
+        ports:
+          - containerPort: 5000           # Flask listens on port 5000
 
-   ```bash
-   touch .env
-   ```
+        env:
 
-4. Open the `.env` file and add your MySQL configuration:
+          # Connect using Kubernetes Service name.
+          # DNS:
+          #
+          # mysql
+          #   ↓
+          # ClusterIP
+          #   ↓
+          # Endpoints
+          #   ↓
+          # EC2 MySQL
+          #
+          - name: MYSQL_HOST
+            value: "mysql"
 
-   ```env
-   MYSQL_HOST=mysql
-   MYSQL_USER=your_username
-   MYSQL_PASSWORD=your_password
-   MYSQL_DB=your_database
-   ```
+          - name: MYSQL_USER
+            value: flaskuser
 
-## Usage with Docker Compose
+          - name: MYSQL_DB
+            value: mydb
 
-1. Start the containers:
+          # Use Secret in production.
+          - name: MYSQL_PASSWORD
+            value: admin
 
-   ```bash
-   docker-compose up --build
-   ```
+---
+# ==============================
+# MySQL Service
+# ==============================
 
-2. Access the Flask app in your browser:
+apiVersion: v1
+kind: Service
 
-   - Frontend: http://localhost
-   - Backend: http://localhost:5000
+metadata:
+  name: mysql
 
-3. Create the `messages` table in your MySQL database:
+spec:
 
-   ```sql
-   CREATE TABLE messages (
-       id INT AUTO_INCREMENT PRIMARY KEY,
-       message TEXT
-   );
-   ```
+  # Service port
+  ports:
+    - port: 3306
 
-4. Interact with the app:
+# No selector because MySQL is NOT running inside Kubernetes.
 
-   - Visit http://localhost to see the frontend and submit new messages.
-   - Visit http://localhost:5000/insert_sql to insert a message directly into the `messages` table via SQL.
+---
+# ==============================
+# External MySQL Endpoints
+# ==============================
 
-## Cleaning Up
+apiVersion: v1
+kind: Endpoints
 
-To stop and remove the containers, press `Ctrl+C` in the terminal where they are running, or run:
+metadata:
+  name: mysql          # Must match the Service name
 
-```bash
-docker-compose down
+subsets:
+
+- addresses:
+
+  # EC2 public IP where MySQL is installed.
+  - ip: xx.xx.xx.xx
+
+  ports:
+  - port: 3306
+
+# Traffic Flow
+#
+# Flask Pod
+#     ↓
+# Service(mysql)
+#     ↓
+# Endpoints
+#     ↓
+# EC2 MySQL
+
+---
+# ==============================
+# Flask Service
+# ==============================
+
+apiVersion: v1
+kind: Service
+
+metadata:
+  name: twotierappsvc
+
+spec:
+
+  selector:
+    app: twotierappdepl
+
+  ports:
+
+    - port: 80
+
+      targetPort: 5000
+
+  # Expose Flask outside Kubernetes
+  type: NodePort
 ```
 
-## Running Without Docker Compose
+## Architecture
 
-If you want to run the app manually with Docker:
-
-1. Build the backend image:
-
-   ```bash
-   docker build -t flaskapp .
-   ```
-
-2. Create a Docker network:
-
-   ```bash
-   docker network create twotier
-   ```
-
-3. Run MySQL:
-
-   ```bash
-   docker run -d \
-       --name mysql \
-       -v mysql-data:/var/lib/mysql \
-       --network=twotier \
-       -e MYSQL_DATABASE=mydb \
-       -e MYSQL_ROOT_PASSWORD=admin \
-       -p 3306:3306 \
-       mysql:5.7
-   ```
-
-4. Run the Flask app:
-
-   ```bash
-   docker run -d \
-       --name flaskapp \
-       --network=twotier \
-       -e MYSQL_HOST=mysql \
-       -e MYSQL_USER=root \
-       -e MYSQL_PASSWORD=admin \
-       -e MYSQL_DB=mydb \
-       -p 5000:5000 \
-       flaskapp:latest
-   ```
-
-## Kubernetes Deployment with External MySQL on EC2
-
-The Kubernetes manifests for this application are stored in the `k8s` directory. This section combines the deployment notes from the Kubernetes guide.
-
-### Step 1: Install MySQL on EC2
-
-```bash
-sudo apt update
-sudo apt install mysql-server -y
-sudo systemctl enable mysql
-sudo systemctl start mysql
-sudo systemctl status mysql
-
-# Login
-sudo mysql
+``` text
+Browser
+   │
+NodePort Service (twotierappsvc)
+   │
+Flask Pod
+   │
+MYSQL_HOST=mysql
+   │
+Service (mysql)
+   │
+Endpoints
+   │
+EC2 MySQL Server
 ```
 
-### Step 2: Create the Database
+## Key Concepts
 
-```sql
-CREATE DATABASE mydb;
-SHOW DATABASES;
-```
+### Flask inside Kubernetes + MySQL on EC2
 
-### Step 3: Create an Application User
+Need:
 
-```sql
-CREATE USER 'flaskuser'@'%' IDENTIFIED BY 'admin';
-GRANT ALL PRIVILEGES ON mydb.* TO 'flaskuser'@'%';
-FLUSH PRIVILEGES;
-EXIT;
-```
+-   Deployment
+-   Flask Service
+-   MySQL Service
+-   MySQL Endpoints
 
-### Step 4: Allow Remote Connections
+### Flask on EC2 + MySQL on EC2
 
-Edit the MySQL configuration file:
+Need:
 
-```bash
-sudo nano /etc/mysql/mysql.conf.d/mysqld.cnf
-```
+-   No Deployment
+-   No Kubernetes Services
+-   No Endpoints
 
-Change:
+Everything communicates directly on the EC2 host.
 
-```ini
-bind-address = 127.0.0.1
-```
+### Golden Rule
 
-to:
-
-```ini
-bind-address = 0.0.0.0
-```
-
-Restart MySQL:
-
-```bash
-sudo systemctl restart mysql
-sudo ss -tlnp | grep 3306
-```
-
-Expected output:
-
-```text
-0.0.0.0:3306
-```
-
-### Step 5: Create the Application Table
-
-```sql
-USE mydb;
-
-CREATE TABLE messages (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    message TEXT
-);
-
-SHOW TABLES;
-
-INSERT INTO messages(message)
-VALUES ('Hello from MySQL');
-
-SELECT * FROM messages;
-```
-
-### Kubernetes Deployment Notes
-
-- The Flask app is deployed as a Kubernetes Deployment.
-- A Kubernetes Service exposes the app internally.
-- An Endpoints resource points the MySQL service name to the external EC2 MySQL instance.
-- The manifests in the `k8s` folder can be applied with `kubectl apply -f k8s/`.
-
-## Notes
-
-- Replace placeholders such as `your_username`, `your_password`, and `your_database` with your actual MySQL configuration.
-- This is a basic demonstration setup. In production, follow security best practices and avoid hardcoded passwords.
-- Be cautious when running SQL commands directly. Validate and sanitize user input to prevent SQL injection.
-- If you encounter issues, check Docker or Kubernetes logs for troubleshooting details.
-
+-   Applications running inside Kubernetes need a workload resource such
+    as a Deployment.
+-   Applications running outside Kubernetes do not need a Deployment.
+-   Service + Endpoints let Kubernetes applications access external
+    services using a stable DNS name instead of hardcoded IP addresses.

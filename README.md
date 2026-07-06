@@ -1,6 +1,6 @@
 # Fully Commented Kubernetes Manifest
 
-### Check only k8s/twotierapp.yaml for the complete manifest. The following is a fully commented version of the same manifest.
+### Check only **k8s/twotierapp.yaml** for the complete manifest. The following is a fully commented version of the same manifest.
 
 ``` yaml
 # ==============================

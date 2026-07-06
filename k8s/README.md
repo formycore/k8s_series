@@ -38,7 +38,7 @@ CREATE DATABASE mydb;
 SHOW DATABASES;
 ```
 
-## Step 3: Create Application User
+## Step 3: Create Application Useer
 
 ``` sql
 CREATE USER 'flaskuser'@'%' IDENTIFIED BY 'admin';
